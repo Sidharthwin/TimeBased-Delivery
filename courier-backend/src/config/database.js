@@ -1,11 +1,13 @@
-import pg from "pg";
+import "dotenv/config";
+import { PrismaClient } from "../generated/prisma-js/index.js";
+import { PrismaPg } from "@prisma/adapter-pg";
 
-const { Pool } = pg;
-// extracting pool
-
-const pool = new Pool({
+const adapter = new PrismaPg({
     connectionString: process.env.DATABASE_URL
 });
-// this helps in creating the pool 
 
-export default pool;
+const prisma = new PrismaClient({
+    adapter
+});
+
+export default prisma;
