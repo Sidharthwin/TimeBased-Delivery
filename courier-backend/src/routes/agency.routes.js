@@ -1,6 +1,6 @@
 
 import express from "express";
-import { createAgency , getAllAgencies , getEmployees, createEmployee, updateEmployeeStatus, createServiceArea, getServiceAreas } from "../controllers/agency.controller.js";
+import { createAgency , getAllAgencies , getServingAgencies , getEmployees, createEmployee, updateEmployeeStatus, createServiceArea, getServiceAreas } from "../controllers/agency.controller.js";
 import authenticateToken from "../middleware/auth.middleware.js";
 import { authorizeRoles } from "../middleware/role.middleware.js";
 import { authorizeAgencyRoles  } from "../middleware/agency.middleware.js";
@@ -28,6 +28,13 @@ router.get(
     authenticateToken,
     authorizeRoles("PLATFORM_ADMIN"),
     getAllAgencies
+);
+
+// Any signed-in user (customers) can look up which agencies serve their postal codes.
+router.get(
+    "/serving",
+    authenticateToken,
+    getServingAgencies
 );
 
 router.post(

@@ -141,6 +141,36 @@ export const getAllAgencies = async (req, res, next) => {
     }
 };
 
+// Lets a signed-in customer pick a courier: agencies whose service areas cover
+// every requested postal code. Only public fields are returned.
+export const getServingAgencies = async (req, res, next) => {
+    try {
+        const codes = [...new Set(String(req.query.postalCodes ?? "")
+            .split(",")
+            .map((code) => code.trim())
+            .filter(Boolean))];
+
+        if (codes.length === 0 || codes.length > 2 || !codes.every((code) => /^\d{6}$/.test(code))) {
+            return res.status(400).json({
+                success: false,
+                message: "postalCodes must be one or two comma-separated six-digit postal codes"
+            });
+        }
+
+        const agencies = await prisma.courierAgency.findMany({
+            where: {
+                AND: codes.map((postalCode) => ({ serviceAreas: { some: { postalCode } } }))
+            },
+            orderBy: { name: "asc" },
+            select: { id: true, name: true }
+        });
+
+        return res.status(200).json({ success: true, data: agencies });
+    } catch (error) {
+        next(error);
+    }
+};
+
 export const getEmployees = async (req, res, next) => {
     try {
         const employees = await prisma.agencyUser.findMany({

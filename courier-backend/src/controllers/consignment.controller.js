@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import prisma from "../config/database.js";
-import { isValidTrackingNumber, VALID_CONSIGNMENT_TRANSITIONS } from "./delivery/shared.js";
+import { bookingView, isValidTrackingNumber, VALID_CONSIGNMENT_TRANSITIONS } from "./delivery/shared.js";
 
 const CONSIGNMENT_STATUSES = [
     "CREATED",
@@ -35,6 +35,18 @@ const publicTrackingSelect = {
         select: { status: true, slotDate: true, slotStartTime: true, slotEndTime: true }
     },
 };
+
+// The most recent confirmed/completed booking is the consignment's delivery slot.
+const activeBookingInclude = {
+    where: { status: { in: ["CONFIRMED", "COMPLETED"] } },
+    orderBy: { bookedAt: "desc" },
+    take: 1
+};
+
+const withActiveBooking = ({ bookings, ...consignment }) => ({
+    ...consignment,
+    activeBooking: bookings?.[0] ? bookingView(bookings[0]) : null
+});
 
 export const createConsignment = async (req, res, next) => {
     try {
@@ -148,6 +160,22 @@ export const createConsignment = async (req, res, next) => {
     }
 };
 
+export const listCustomerConsignments = async (req, res, next) => {
+    try {
+        const consignments = await prisma.consignment.findMany({
+            where: { customerId: req.user.userId },
+            orderBy: { createdAt: "desc" },
+            include: {
+                agency: { select: { id: true, name: true } },
+                bookings: activeBookingInclude
+            }
+        });
+        return res.status(200).json({ success: true, data: consignments.map(withActiveBooking) });
+    } catch (error) {
+        return next(error);
+    }
+};
+
 export const listAgencyConsignments = async (req, res, next) => {
     try {
         const pageValue = req.query.page ?? "1";
@@ -228,17 +256,19 @@ export const getConsignment = async (req, res, next) => {
         const consignment = await prisma.consignment.findFirst({
             where,
             include: {
+                agency: { select: { id: true, name: true } },
                 statusHistory: {
                     orderBy: { createdAt: "asc" },
-                        select: { fromStatus: true, toStatus: true, createdAt: true }
-                }
+                    select: { fromStatus: true, toStatus: true, createdAt: true }
+                },
+                bookings: activeBookingInclude
             }
         });
 
         if (!consignment) {
             return res.status(404).json({ success: false, message: "Consignment not found" });
         }
-        return res.status(200).json({ success: true, data: consignment });
+        return res.status(200).json({ success: true, data: withActiveBooking(consignment) });
     } catch (error) {
         return next(error);
     }

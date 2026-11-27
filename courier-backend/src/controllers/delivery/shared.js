@@ -62,6 +62,8 @@ export function slotView(slot, confirmedCount = 0) {
 export function bookingView(booking) {
   return {
     id: booking.id,
+    consignmentId: booking.consignmentId,
+    slotId: booking.slotId,
     status: booking.status,
     bookedAt: booking.bookedAt,
     cancelledAt: booking.cancelledAt,

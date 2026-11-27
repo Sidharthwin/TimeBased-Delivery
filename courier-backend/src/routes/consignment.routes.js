@@ -1,5 +1,5 @@
 import express from "express";
-import {createConsignment , getConsignment , listAgencyConsignments , trackConsignment , updateConsignmentStatus} from "../controllers/consignment.controller.js";
+import {createConsignment , getConsignment , listAgencyConsignments , listCustomerConsignments , trackConsignment , updateConsignmentStatus} from "../controllers/consignment.controller.js";
 import authenticateToken from "../middleware/auth.middleware.js";
 import { authorizeRoles } from "../middleware/role.middleware.js";
 import { authorizeAgencyRoles } from "../middleware/agency.middleware.js";
@@ -12,6 +12,13 @@ router.post(
     authenticateToken,
     authorizeRoles("CUSTOMER"),
     createConsignment
+);
+
+router.get(
+    "/consignments",
+    authenticateToken,
+    authorizeRoles("CUSTOMER"),
+    listCustomerConsignments
 );
 
 router.get(
