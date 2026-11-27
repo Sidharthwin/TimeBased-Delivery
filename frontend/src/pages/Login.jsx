@@ -1,146 +1,131 @@
-
 import { useState } from "react";
-import {
-  UserRound, UserRoundPlus,
-  Mail, LockKeyhole,
-  Eye, EyeOff, ArrowRight
-} from "lucide-react";
+import { Link, useLocation } from "react-router-dom";
+import { ArrowRight, Eye, EyeOff, LockKeyhole, Mail, ShieldCheck } from "lucide-react";
+import AuthLayout, { AuthTabs } from "../components/AuthLayout";
+import GoogleSignInButton from "../components/GoogleSignInButton";
+import { useAuth } from "../auth/useAuth";
 
-export default function Login({ role, onSignup }) {
+// One login for every role: the backend decides whether the account is a
+// customer, delivery worker, dispatcher, agency admin or platform admin, and
+// PublicOnlyRoute then redirects to the matching dashboard.
+export default function Login() {
+  const { login, loginWithGoogle } = useAuth();
+  const location = useLocation();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [remember, setRemember] = useState(false);
+  const [remember, setRemember] = useState(true);
+  const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
-  function handleLogin(e) {
+  async function handleSubmit(e) {
     e.preventDefault();
+    setError("");
 
-    if (!email || !password) {
-      alert("Please enter email and password.");
+    if (!email.trim() || !password) {
+      setError("Please enter your email and password.");
       return;
     }
 
-    alert(`Login attempted as ${role}`);
+    setSubmitting(true);
+    try {
+      await login({ email: email.trim(), password, remember });
+      // Success: PublicOnlyRoute sees the new session and redirects.
+    } catch (err) {
+      setError(err.message);
+      setSubmitting(false);
+    }
+  }
 
-    // Backend authentication will be connected later.
-    // Customer -> Customer Dashboard
-    // Delivery Agent -> Agent Dashboard
-    // Admin -> Admin Dashboard
+  async function handleGoogle(credential) {
+    setError("");
+    setSubmitting(true);
+    try {
+      await loginWithGoogle(credential, { remember });
+    } catch (err) {
+      setError(err.message);
+      setSubmitting(false);
+    }
   }
 
   return (
-    <>
-
-      <div className="login-heading">
-        <h2>Welcome Back!</h2>
-        <p>
-          Login to continue your smart delivery journey
-        </p>
-        <small>Signing in as: <b>{role}</b></small>
+    <AuthLayout>
+      <div className="auth-heading">
+        <span className="auth-kicker">Welcome back</span>
+        <h2>Log in to SwiftSlot</h2>
+        <p>Customers, delivery staff and agency admins all log in here.</p>
       </div>
 
-      <form onSubmit={handleLogin}>
+      <AuthTabs />
 
-        {/* EMAIL */}
-        <div className="input-box">
-          <Mail size={24} />
+      {error && <div className="form-error" role="alert">{error}</div>}
 
+      <form onSubmit={handleSubmit} noValidate>
+        <label className="input-label" htmlFor="login-email">Email address</label>
+        <div className="input-wrap">
+          <Mail size={19} />
           <input
+            id="login-email"
             type="email"
-            placeholder="Email Address"
+            autoComplete="email"
+            placeholder="Enter your email address"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            required
           />
         </div>
 
-        {/* PASSWORD */}
-        <div className="input-box">
-
-          <LockKeyhole size={24} />
-
+        <label className="input-label" htmlFor="login-password">Password</label>
+        <div className="input-wrap">
+          <LockKeyhole size={19} />
           <input
+            id="login-password"
             type={showPassword ? "text" : "password"}
-            placeholder="Password"
+            autoComplete="current-password"
+            placeholder="Enter your password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            required
           />
-
           <button
             type="button"
             className="eye-button"
+            aria-label={showPassword ? "Hide password" : "Show password"}
             onClick={() => setShowPassword(!showPassword)}
           >
-            {showPassword ? <Eye /> : <EyeOff />}
+            {showPassword ? <EyeOff size={19} /> : <Eye size={19} />}
           </button>
-
         </div>
 
-        {/* REMEMBER ME */}
         <div className="form-options">
-
-          <label>
+          <label className="remember">
             <input
               type="checkbox"
               checked={remember}
               onChange={(e) => setRemember(e.target.checked)}
             />
-            Remember Me
+            Remember me
           </label>
-
-          <button
-            type="button"
-            className="forgot-button"
-            onClick={() => alert("Forgot password feature coming soon.")}
-          >
-            Forgot Password?
-          </button>
-
         </div>
 
-        {/* LOGIN BUTTON */}
-        <button className="login-submit" type="submit">
-          Login <ArrowRight size={23} />
+        <button type="submit" className="primary-button" disabled={submitting}>
+          {submitting ? "Logging in…" : "Log in"}
+          {!submitting && <ArrowRight size={19} />}
         </button>
-
       </form>
 
-      {/* DIVIDER */}
-      <div className="divider">
-        <span></span>
-        or
-        <span></span>
-      </div>
+      <div className="divider"><span>or continue with</span></div>
 
-      {/* SOCIAL LOGIN */}
-      <div className="social-buttons">
+      <GoogleSignInButton text="signin_with" onCredential={handleGoogle} onError={setError} />
 
-        <button
-          type="button"
-          onClick={() => alert("Google authentication coming soon.")}
-        >
-          <span className="google-logo">G</span>
-          Continue with Google
-        </button>
-
-        <button
-          type="button"
-          onClick={() => alert("Apple authentication coming soon.")}
-        >
-          <span className="apple-logo">●</span>
-          Continue with Apple
-        </button>
-
-      </div>
-
-      {/* SIGNUP LINK */}
       <p className="signup-text">
         Don't have an account?
-        <button onClick={onSignup}> Sign Up</button>
+        <Link to="/signup" state={location.state}>Create one</Link>
       </p>
 
-    </>
+      <div className="security-note">
+        <ShieldCheck size={15} />
+        Your information is protected and secure
+      </div>
+    </AuthLayout>
   );
 }
