@@ -13,7 +13,25 @@ import errorHandler from "./middleware/errorHandler.js";
 const app = express();
 
 app.use(express.json({ limit: "1mb" }));
-app.use(cors());
+
+const allowedOrigins = [
+  process.env.FRONTEND_URL,
+  "http://localhost:5173",
+  "http://localhost:5174",
+].filter(Boolean);
+
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      if (!origin || allowedOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+
+      return callback(new Error("Not allowed by CORS"));
+    },
+    credentials: true,
+  })
+);
 
 // Preserve the local health and test endpoints while mounting the delivery API.
 app.use("/api", testRoutes);
