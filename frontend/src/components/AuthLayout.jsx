@@ -15,7 +15,7 @@ export default function AuthLayout({ children }) {
     <PublicLayout>
       <section className="auth-page">
         <aside className="auth-aside">
-          <h2>Delivery that fits your day.</h2>
+          <h2>Smart delivery. Your schedule.</h2>
           <ul>
             {BENEFITS.map(({ icon: Icon, text }) => (
               <li key={text}><span><Icon size={18} /></span>{text}</li>

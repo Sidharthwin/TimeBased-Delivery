@@ -53,7 +53,7 @@ export default function Login() {
     <AuthLayout>
       <div className="auth-heading">
         <span className="auth-kicker">Welcome back</span>
-        <h2>Log in to SwiftSlot</h2>
+        <h2>Log in to OnTime</h2>
         <p>Customers, delivery staff and agency admins all log in here.</p>
       </div>
 

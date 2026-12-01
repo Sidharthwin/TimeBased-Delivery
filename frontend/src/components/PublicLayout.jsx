@@ -36,7 +36,7 @@ export default function PublicLayout({ children }) {
       <footer className="site-footer">
         <Brand />
         <p>Delivery at a time that suits you.</p>
-        <small>© 2026 SwiftSlot · Made for India</small>
+        <small>© 2026 OnTime · Smart delivery. Your schedule.</small>
       </footer>
     </div>
   );

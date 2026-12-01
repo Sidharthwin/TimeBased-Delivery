@@ -44,13 +44,15 @@ export default function DashboardShell({ title, subtitle, nav, actions, banner, 
       {banner}
 
       <main className="dashboard-main">
-        <header className="dashboard-header">
-          <div>
-            <h1>{title}</h1>
-            {subtitle && <p>{subtitle}</p>}
-          </div>
-          {actions && <div className="dashboard-actions">{actions}</div>}
-        </header>
+        {title && (
+          <header className="dashboard-header">
+            <div>
+              <h1>{title}</h1>
+              {subtitle && <p>{subtitle}</p>}
+            </div>
+            {actions && <div className="dashboard-actions">{actions}</div>}
+          </header>
+        )}
         {children}
       </main>
     </div>

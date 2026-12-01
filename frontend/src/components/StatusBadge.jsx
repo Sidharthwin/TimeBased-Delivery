@@ -11,6 +11,7 @@ const TONES = {
   FAILED_DELIVERY: "danger",
 };
 
-export default function StatusBadge({ status }) {
-  return <span className={`status-badge tone-${TONES[status] || "neutral"}`}>{statusLabel(status)}</span>;
+// `labels` overrides the customer-facing wording (the agency console passes its own).
+export default function StatusBadge({ status, labels }) {
+  return <span className={`status-badge tone-${TONES[status] || "neutral"}`}>{labels?.[status] || statusLabel(status)}</span>;
 }

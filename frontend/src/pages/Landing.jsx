@@ -47,7 +47,7 @@ export default function Landing() {
     <PublicLayout>
       <section className="hero">
         <div className="hero-copy">
-          <span className="eyebrow"><CalendarClock size={16} /> Time-slot parcel delivery</span>
+          <span className="eyebrow"><CalendarClock size={16} /> OnTime. Every Time.</span>
           <h1>
             Your parcel,
             <br />
