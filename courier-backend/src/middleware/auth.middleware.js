@@ -1,6 +1,8 @@
 import jwt from "jsonwebtoken";
+import prisma from "../config/database.js";
+import { DEACTIVATED_MESSAGE } from "../services/accountAccess.js";
 
-const authenticateToken = (req, res, next) => {
+const authenticateToken = async (req, res, next) => {
     const authHeader = req.headers.authorization ;
 
     if(!authHeader || !authHeader.startsWith("Bearer ")){
@@ -30,6 +32,23 @@ const authenticateToken = (req, res, next) => {
             success : false,
             message: "Invalid or expired token"
         })
+    }
+
+    // A token stays valid for a day, so check the account is still allowed in:
+    // deactivating or deleting a user takes effect on their next request.
+    try {
+        const account = await prisma.user.findUnique({
+            where: { id: req.user.userId },
+            select: { isActive: true, deletedAt: true }
+        });
+        if (!account) {
+            return res.status(401).json({ success: false, message: "Invalid or expired token" });
+        }
+        if (!account.isActive || account.deletedAt) {
+            return res.status(401).json({ success: false, message: DEACTIVATED_MESSAGE });
+        }
+    } catch (error) {
+        return next(error);
     }
 
     next()

@@ -44,6 +44,30 @@ enum BookingHistoryAction {
   COMPLETED
 }
 
+enum TicketStatus {
+  OPEN
+  IN_PROGRESS
+  AWAITING_CUSTOMER
+  RESOLVED
+  CLOSED
+}
+
+enum TicketCategory {
+  DELIVERY_DELAY
+  FAILED_DELIVERY
+  RESCHEDULING
+  BOOKING_PROBLEM
+  TRACKING_ISSUE
+  INCORRECT_INFORMATION
+  OTHER
+}
+
+enum TicketPriority {
+  NORMAL
+  HIGH
+  URGENT
+}
+
 enum DeliveryAttemptStatus {
   SUCCESSFUL
   FAILED
@@ -56,6 +80,12 @@ model User {
   passwordHash String?
   googleId     String?      @unique
   platformRole PlatformRole @default(CUSTOMER)
+  phone        String?
+  // Deactivated accounts cannot sign in. Deleted accounts are soft-deleted:
+  // personal details are wiped but their parcels and bookings are kept.
+  isActive      Boolean   @default(true)
+  deactivatedAt DateTime?
+  deletedAt     DateTime?
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
 
@@ -67,12 +97,27 @@ model User {
   deliveryAssignments      DeliveryAssignment[]       @relation("AssignmentEmployee")
   assignmentsMade          DeliveryAssignment[]       @relation("AssignmentActor")
   deliveryAttempts         DeliveryAttempt[]
+  auditLogs                AuditLog[]
+  supportTickets           SupportTicket[]            @relation("TicketCustomer")
+  ticketsAssigned          SupportTicket[]            @relation("TicketAssignee")
+  supportMessages          SupportMessage[]
+
+  @@index([platformRole, isActive, createdAt])
 }
 
 model CourierAgency {
   id        String   @id @default(uuid()) @db.Uuid
   name      String
   slug      String   @unique
+  // Inactive agencies are hidden from customers and their staff cannot work;
+  // their history stays intact.
+  isActive      Boolean   @default(true)
+  deactivatedAt DateTime?
+  description   String?
+  contactEmail  String?
+  contactPhone  String?
+  address       String?
+  logoUrl       String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -82,6 +127,7 @@ model CourierAgency {
   deliverySlots       DeliverySlot[]
   bookings            Booking[]
   deliveryAssignments DeliveryAssignment[]
+  supportTickets      SupportTicket[]
 }
 
 model AgencyUser {
@@ -141,6 +187,7 @@ model Consignment {
   bookings         Booking[]
   assignments      DeliveryAssignment[]
   deliveryAttempts DeliveryAttempt[]
+  supportTickets   SupportTicket[]
 
   @@index([customerId, createdAt])
   @@index([agencyId, status, createdAt])
@@ -265,4 +312,70 @@ model DeliveryAttempt {
   @@index([consignmentId, attemptedAt])
   @@index([workerId, attemptedAt])
   @@index([assignmentId, attemptedAt])
+}
+
+// Administrative and important operational changes: who did what, when.
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  actorId    String?  @db.Uuid
+  actorRole  String
+  action     String
+  entityType String
+  entityId   String?
+  summary    String
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([entityType, entityId, createdAt])
+  @@index([actorId, createdAt])
+}
+
+// Customer care. agencyId is copied from the linked parcel by the server (never
+// trusted from the client); a ticket without an agency goes to OnTime platform
+// support.
+model SupportTicket {
+  id            String         @id @default(uuid()) @db.Uuid
+  number        String         @unique
+  customerId    String         @db.Uuid
+  agencyId      String?        @db.Uuid
+  consignmentId String?        @db.Uuid
+  assignedToId  String?        @db.Uuid
+  category      TicketCategory
+  subject       String
+  status        TicketStatus   @default(OPEN)
+  priority      TicketPriority @default(NORMAL)
+  lastMessageAt DateTime       @default(now())
+  resolvedAt    DateTime?
+  closedAt      DateTime?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  customer    User             @relation("TicketCustomer", fields: [customerId], references: [id], onDelete: Restrict)
+  agency      CourierAgency?   @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  consignment Consignment?     @relation(fields: [consignmentId], references: [id], onDelete: Restrict)
+  assignedTo  User?            @relation("TicketAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  messages    SupportMessage[]
+
+  @@index([agencyId, status, lastMessageAt])
+  @@index([customerId, lastMessageAt])
+  @@index([consignmentId])
+  @@index([status, lastMessageAt])
+}
+
+model SupportMessage {
+  id         String   @id @default(uuid()) @db.Uuid
+  ticketId   String   @db.Uuid
+  authorId   String?  @db.Uuid
+  // CUSTOMER | AGENCY | PLATFORM — which side of the conversation wrote it.
+  authorSide String
+  body       String
+  createdAt  DateTime @default(now())
+
+  ticket SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  author User?         @relation(fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([ticketId, createdAt])
 }

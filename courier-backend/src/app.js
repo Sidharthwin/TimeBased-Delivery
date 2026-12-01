@@ -7,6 +7,8 @@ import authRoutes from "./routes/auth.routes.js";
 import agencyRoutes from "./routes/agency.routes.js";
 import consignmentRoutes from "./routes/consignment.routes.js";
 import deliveryRoutes from "./routes/delivery.routes.js";
+import adminRoutes from "./routes/admin.routes.js";
+import supportRoutes from "./routes/support.routes.js";
 import notFound from "./middleware/notFound.js";
 import errorHandler from "./middleware/errorHandler.js";
 
@@ -14,21 +16,26 @@ const app = express();
 
 app.use(express.json({ limit: "1mb" }));
 
-const allowedOrigins = [
-  process.env.FRONTEND_URL,
-  "http://localhost:5173",
-  "http://localhost:5174",
-].filter(Boolean);
+// Browsers send Origin as "scheme://host[:port]" with no trailing slash, so
+// configured values are normalised the same way. FRONTEND_URL may hold several
+// comma-separated origins (e.g. production plus a Vercel preview domain).
+const normalizeOrigin = (value) => value.trim().replace(/\/+$/, "").toLowerCase();
+
+const allowedOrigins = new Set(
+  [
+    ...(process.env.FRONTEND_URL || "").split(","),
+    "http://localhost:5173",
+    "http://localhost:5174",
+  ]
+    .map(normalizeOrigin)
+    .filter(Boolean)
+);
 
 app.use(
   cors({
-    origin: (origin, callback) => {
-      if (!origin || allowedOrigins.includes(origin)) {
-        return callback(null, true);
-      }
-
-      return callback(new Error("Not allowed by CORS"));
-    },
+    // A disallowed origin simply gets no CORS headers (the browser blocks it)
+    // instead of an error that would surface as a misleading 500.
+    origin: (origin, callback) => callback(null, !origin || allowedOrigins.has(normalizeOrigin(origin))),
     credentials: true,
   })
 );
@@ -40,6 +47,8 @@ app.use("/api/auth", authRoutes);
 app.use("/api/agencies", agencyRoutes);
 app.use("/api", consignmentRoutes);
 app.use("/api/delivery", deliveryRoutes);
+app.use("/api/admin", adminRoutes);
+app.use("/api/support", supportRoutes);
 
 app.get("/", (req, res) => {
   res.send("Courier Platform API is running");

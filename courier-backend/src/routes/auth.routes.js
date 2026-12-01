@@ -4,6 +4,7 @@ import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import authenticateToken from "../middleware/auth.middleware.js";
 import { authorizeRoles } from "../middleware/role.middleware.js";
+import { checkAccountAccess } from "../services/accountAccess.js";
 import { OAuth2Client } from "google-auth-library";
 // const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 
@@ -149,29 +150,12 @@ router.post("/login" , async (req,res) => { // login router
 
 // this take cares for all the people
     // Fetch memberships to distinguish regular customers from deactivated agency users.
-    const memberships = await prisma.agencyUser.findMany({
-        where: {
-            userId: user.id
-        },
-        select: {
-            agencyId: true,
-            role: true,
-            isActive: true
-        }
-    });
-
-    const activeMemberships = memberships.filter((membership) => membership.isActive);
-
-    if (
-        user.platformRole !== "PLATFORM_ADMIN" &&
-        memberships.length > 0 &&
-        activeMemberships.length === 0
-    ) {
-        return res.status(401).json({
-            success: false,
-            message: "Invalid email or password"
-        });
+    // Deactivated / deleted accounts and staff of deactivated agencies stop here.
+    const access = await checkAccountAccess(user);
+    if (access.error) {
+        return res.status(access.error.status).json({ success: false, message: access.error.message });
     }
+    const { activeMemberships } = access;
 
     // Building the JWT payload
     const tokenPayload = {
@@ -308,32 +292,12 @@ router.post("/google", async (req, res) => {
             });
         }
 
-        // Fetch agency memberships
-        const memberships = await prisma.agencyUser.findMany({
-            where: {
-                userId: user.id
-            },
-            select: {
-                agencyId: true,
-                role: true,
-                isActive: true
-            }
-        });
-
-        const activeMemberships = memberships.filter(
-            membership => membership.isActive
-        );
-
-        if (
-            user.platformRole !== "PLATFORM_ADMIN" &&
-            memberships.length > 0 &&
-            activeMemberships.length === 0
-        ) {
-            return res.status(401).json({
-                success: false,
-                message: "Account access is inactive"
-            });
+        // Deactivated / deleted accounts and staff of deactivated agencies stop here.
+        const access = await checkAccountAccess(user);
+        if (access.error) {
+            return res.status(access.error.status).json({ success: false, message: access.error.message });
         }
+        const { activeMemberships } = access;
 
         // Generates our application's JWT
         const tokenPayload = {
