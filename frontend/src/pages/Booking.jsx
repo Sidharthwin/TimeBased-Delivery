@@ -173,7 +173,7 @@ export default function Booking() {
   }
 
   return (
-    <CustomerShell title="Book a delivery" subtitle="Tell us about the parcel. You'll choose a delivery slot next.">
+    <CustomerShell title="Book a parcel" subtitle="Tell us about the parcel. You'll choose a delivery slot next.">
       <form className="panel booking-form" onSubmit={handleSubmit} noValidate>
         {submitError && <div className="form-error" role="alert">{submitError}</div>}
 
@@ -203,7 +203,7 @@ export default function Booking() {
           {agencyState === "error" && <div className="form-error" role="alert">{agencyError}</div>}
           {agencyState === "ready" && agencies.length === 0 && (
             <div className="form-error" role="alert">
-              No courier on SwiftSlot serves both {from} and {to} yet. Check the PIN codes or try another route.
+              No courier on OnTime serves both {from} and {to} yet. Check the PIN codes or try another route.
             </div>
           )}
           {agencyState === "ready" && agencies.length > 0 && (

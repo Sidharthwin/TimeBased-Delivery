@@ -23,7 +23,7 @@ export default function ServiceabilityNote({ postalCode, compact = false }) {
   if (agencies.length === 0) {
     return (
       <p className={`service-note none${compact ? " compact" : ""}`} role="status">
-        <CircleAlert size={16} /> No SwiftSlot courier delivers to {postalCode} yet.
+        <CircleAlert size={16} /> No OnTime courier delivers to {postalCode} yet.
       </p>
     );
   }

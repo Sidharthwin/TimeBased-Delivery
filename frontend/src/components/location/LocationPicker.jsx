@@ -71,7 +71,7 @@ export default function LocationPicker() {
       if (controller.signal.aborted) return; // a newer lookup replaced this one
       if (!found.inIndia) {
         setPlace(null);
-        setMessage("SwiftSlot delivers within India. Please choose a location in India.");
+        setMessage("OnTime delivers within India. Please choose a location in India.");
         return;
       }
       setPlace({ ...found, source });

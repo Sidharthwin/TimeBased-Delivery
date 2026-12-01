@@ -107,7 +107,7 @@ export default function SlotSelection() {
     return (
       <CustomerShell title="Choose a delivery slot">
         <div className="form-error" role="alert">{loadError}</div>
-        <Link to="/customer" className="back-link"><ArrowLeft size={16} /> Back to my deliveries</Link>
+        <Link to="/customer/parcels" className="back-link"><ArrowLeft size={16} /> Back to my parcels</Link>
       </CustomerShell>
     );
   }
@@ -133,6 +133,8 @@ export default function SlotSelection() {
 
       {!bookable ? (
         <div className="form-error" role="alert">This parcel is {consignment.status.toLowerCase()} and can no longer be scheduled.</div>
+      ) : consignment.status === "OUT_FOR_DELIVERY" ? (
+        <div className="form-error" role="alert">This parcel is already out for delivery, so its slot can't be changed now. Contact customer care if you need help.</div>
       ) : consignment.activeBooking?.status === "COMPLETED" ? (
         <div className="form-error" role="alert">This parcel's delivery booking is already completed.</div>
       ) : (

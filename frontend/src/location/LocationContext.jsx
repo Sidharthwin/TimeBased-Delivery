@@ -7,8 +7,8 @@ import { LocationContext } from "./useSavedLocation";
 // per signed-in user. It is never used as a sender or receiver address unless
 // the customer explicitly copies it into the booking form.
 
-const keyFor = (userId) => `swiftslot.location.${userId}`;
-const PROMPT_KEY = "swiftslot.location.prompted";
+const keyFor = (userId) => `ontime.location.${userId}`;
+const PROMPT_KEY = "ontime.location.prompted";
 
 function readSaved(userId) {
   if (!userId) return null;

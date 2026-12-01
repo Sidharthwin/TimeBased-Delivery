@@ -107,9 +107,33 @@ export const authApi = {
 // ---- Platform admin endpoints -------------------------------------------
 
 export const adminApi = {
-  listAgencies: () => api.get("/agencies"),
-  // body: { name, slug, admin: { name, email, password } }
-  createAgency: (body) => api.post("/agencies", body),
+  overview: () => api.get("/admin/overview"),
+
+  // Agencies. status: "active" | "inactive"; q matches name, slug or PIN code.
+  listAgencies: ({ q, status } = {}) => api.get("/admin/agencies", { query: { q, status } }),
+  // body: { name, slug, description?, contactEmail?, contactPhone?, address?, logoUrl?, isActive?,
+  //         admin: { name, email, password }, serviceAreas?: [{ postalCode, name, city, state }] }
+  createAgency: (body) => api.post("/admin/agencies", body),
+  getAgency: (agencyId) => api.get(`/admin/agencies/${encodeURIComponent(agencyId)}`),
+  updateAgency: (agencyId, fields) => api.patch(`/admin/agencies/${encodeURIComponent(agencyId)}`, fields),
+  setAgencyActive: (agencyId, isActive) => api.patch(`/admin/agencies/${encodeURIComponent(agencyId)}/status`, { isActive }),
+  // Only succeeds for an agency that never handled a parcel; otherwise deactivate.
+  deleteAgency: (agencyId) => api.delete(`/admin/agencies/${encodeURIComponent(agencyId)}`),
+  addServiceArea: (agencyId, area) => api.post(`/admin/agencies/${encodeURIComponent(agencyId)}/service-areas`, area),
+
+  // Customers. status: current | active | inactive | deleted; q: name, email or phone.
+  listCustomers: ({ q, status, page } = {}) => api.get("/admin/customers", { query: { q, status, page } }),
+  getCustomer: (customerId) => api.get(`/admin/customers/${encodeURIComponent(customerId)}`),
+  setCustomerActive: (customerId, isActive) => api.patch(`/admin/customers/${encodeURIComponent(customerId)}/status`, { isActive }),
+  // Soft delete: wipes personal details, keeps parcels and bookings.
+  deleteCustomer: (customerId) => api.delete(`/admin/customers/${encodeURIComponent(customerId)}`),
+
+  // Operations across all agencies. flag: overdue | failed | unassigned.
+  listConsignments: ({ agencyId, status, flag, q, page } = {}) =>
+    api.get("/admin/consignments", { query: { agencyId, status, flag, q, page } }),
+  listBookings: ({ agencyId, status, date, page } = {}) => api.get("/admin/bookings", { query: { agencyId, status, date, page } }),
+  coverage: ({ q } = {}) => api.get("/admin/coverage", { query: { q } }),
+  auditLogs: ({ entityType, entityId, page } = {}) => api.get("/admin/audit-logs", { query: { entityType, entityId, page } }),
 };
 
 // ---- Customer endpoints --------------------------------------------------
@@ -126,9 +150,102 @@ export const customerApi = {
     api.get("/delivery/delivery-slots/available", { query: { agencyId, date }, auth: false }),
   createBooking: ({ consignmentId, slotId }) =>
     api.post("/delivery/bookings", { consignmentId, slotId }),
+  // Every delivery-slot booking the customer has made. status: CONFIRMED | CANCELLED | COMPLETED
+  listBookings: ({ status } = {}) => api.get("/delivery/bookings", { query: { status } }),
   cancelBooking: (bookingId) => api.delete(`/delivery/bookings/${encodeURIComponent(bookingId)}`),
   rescheduleBooking: (bookingId, slotId) =>
     api.post(`/delivery/bookings/${encodeURIComponent(bookingId)}/reschedule`, { slotId }),
+};
+
+// ---- Agency admin / dispatcher endpoints ---------------------------------
+// Every call is scoped by the backend to the agency in the signed-in token.
+
+const id = (value) => encodeURIComponent(value);
+
+export const agencyApi = {
+  // `date` is the browser's local YYYY-MM-DD so "today" matches the wall clock.
+  overview: ({ date } = {}) => api.get("/delivery/agency/overview", { query: { date } }),
+  reports: ({ days, date } = {}) => api.get("/delivery/agency/reports", { query: { days, date } }),
+
+  // Consignments. q searches tracking number, receiver, PIN code and customer.
+  // assigned: "yes" | "no"; slot: "booked" | "none" (the "no"/"none" queues list open parcels only).
+  listConsignments: ({ status, q, assigned, slot, page, limit } = {}) =>
+    api.get("/agency/consignments", { query: { status, q, assigned, slot, page, limit } }),
+  getConsignment: (consignmentId) => api.get(`/consignments/${id(consignmentId)}`),
+  // Agency staff may move parcels up to OUT_FOR_DELIVERY or cancel them;
+  // DELIVERED / FAILED_DELIVERY are recorded by the assigned worker.
+  updateStatus: (consignmentId, status) => api.patch(`/agency/consignments/${id(consignmentId)}/status`, { status }),
+  assignWorker: (consignmentId, employeeId) =>
+    api.post(`/delivery/agency/consignments/${id(consignmentId)}/assignment`, { employeeId }),
+
+  // Bookings, assignments and delivery attempts.
+  listBookings: ({ status, date } = {}) => api.get("/delivery/agency/bookings", { query: { status, date } }),
+  listAssignments: ({ active } = {}) => api.get("/delivery/agency/assignments", { query: { active } }),
+  listAttempts: ({ date, consignmentId } = {}) =>
+    api.get("/delivery/agency/delivery-attempts", { query: { date, consignmentId } }),
+
+  // Delivery slots. Times are 24-hour "HH:mm"; capacity is a whole number.
+  listSlots: ({ date } = {}) => api.get("/delivery/agency/delivery-slots", { query: { date } }),
+  createSlot: ({ date, startTime, endTime, capacity }) =>
+    api.post("/delivery/agency/delivery-slots", { date, startTime, endTime, capacity }),
+  updateSlot: (slotId, fields) => api.patch(`/delivery/agency/delivery-slots/${id(slotId)}`, fields),
+  deactivateSlot: (slotId) => api.patch(`/delivery/agency/delivery-slots/${id(slotId)}/deactivate`),
+  activateSlot: (slotId) => api.patch(`/delivery/agency/delivery-slots/${id(slotId)}/activate`),
+
+  // Team. role: DELIVERY_WORKER | DISPATCHER. membershipId is the AgencyUser id from listEmployees.
+  listEmployees: () => api.get("/agencies/employees"),
+  createEmployee: ({ name, email, password, role }) => api.post("/agencies/employees", { name, email, password, role }),
+  setEmployeeActive: (membershipId, isActive) => api.patch(`/agencies/employees/${id(membershipId)}/status`, { isActive }),
+
+  // Serviceable PIN codes.
+  listServiceAreas: () => api.get("/agencies/service-areas"),
+  createServiceArea: ({ name, city, state, postalCode }) =>
+    api.post("/agencies/service-areas", { name, city, state, postalCode }),
+};
+
+// ---- Customer care -------------------------------------------------------
+// Tickets about a parcel are routed by the server to that parcel's agency.
+
+export const supportApi = {
+  // Active agencies for a general request ({ id, name, usedBefore }).
+  agencies: () => api.get("/support/agencies"),
+  // status: "open" | "closed"
+  listTickets: ({ status } = {}) => api.get("/support/tickets", { query: { status } }),
+  // body: { category, subject, message, consignmentId? , agencyId? }
+  createTicket: (body) => api.post("/support/tickets", body),
+  getTicket: (ticketId) => api.get(`/support/tickets/${id(ticketId)}`),
+  reply: (ticketId, body) => api.post(`/support/tickets/${id(ticketId)}/messages`, { body }),
+  close: (ticketId) => api.post(`/support/tickets/${id(ticketId)}/close`),
+};
+
+// Staff side, shared shape for agency (/support/agency) and platform (/support/admin).
+// list query: { status: "open" | <STATUS>, q, assigned: "me" | "none", scope: "platform", agencyId, page }
+const staffSupport = (base) => ({
+  listTickets: (query = {}) => api.get(`/support/${base}/tickets`, { query }),
+  getTicket: (ticketId) => api.get(`/support/${base}/tickets/${id(ticketId)}`),
+  // status after reply: IN_PROGRESS | AWAITING_CUSTOMER | RESOLVED
+  reply: (ticketId, { body, status }) => api.post(`/support/${base}/tickets/${id(ticketId)}/messages`, { body, status }),
+  // fields: { status?, priority?, assignedToId? (agency only) }
+  update: (ticketId, fields) => api.patch(`/support/${base}/tickets/${id(ticketId)}`, fields),
+});
+
+export const agencySupportApi = { ...staffSupport("agency"), agents: () => api.get("/support/agency/agents") };
+export const platformSupportApi = staffSupport("admin");
+
+// ---- Delivery worker endpoints --------------------------------------------
+// Only parcels actively assigned to the signed-in worker are returned.
+
+export const workerApi = {
+  // { data: [{ assignmentId, assignedAt, consignment: {..., slot} }], agency: { id, name } }
+  listDeliveries: () => api.get("/delivery/worker/consignments"),
+  getDelivery: (consignmentId) => api.get(`/delivery/worker/consignments/${id(consignmentId)}`),
+  // status: PICKED_UP | IN_TRANSIT | OUT_FOR_DELIVERY
+  updateStatus: (consignmentId, status) => api.patch(`/delivery/worker/consignments/${id(consignmentId)}/status`, { status }),
+  // status: SUCCESSFUL | FAILED (failureReason required when FAILED)
+  recordAttempt: (consignmentId, { status, failureReason, notes }) =>
+    api.post(`/delivery/worker/consignments/${id(consignmentId)}/attempts`, { status, failureReason, notes }),
+  // The worker's own attempts; `date` is the local YYYY-MM-DD.
+  listAttempts: ({ date } = {}) => api.get("/delivery/worker/attempts", { query: { date } }),
 };
 
 // ---- Public tracking -----------------------------------------------------

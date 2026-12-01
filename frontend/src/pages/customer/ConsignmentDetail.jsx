@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, CalendarClock, CalendarPlus, MapPin, Package, Search, XCircle } from "lucide-react";
+import { AlertTriangle, ArrowLeft, CalendarClock, CalendarPlus, LifeBuoy, MapPin, Package, Search, User, XCircle } from "lucide-react";
 import CustomerShell from "./CustomerShell";
 import StatusBadge from "../../components/StatusBadge";
 import StatusTimeline from "../../components/StatusTimeline";
+import CancelSlotDialog from "../../components/CancelSlotDialog";
 import { customerApi } from "../../services/api";
-import { formatSlot, isBookable } from "../../utils/format";
+import { formatDateTime, formatSlot, isBookable } from "../../utils/format";
+import { canScheduleSlot } from "../../utils/delivery";
 
 // One consignment: addresses, delivery slot (book / change / cancel) and status timeline.
 export default function ConsignmentDetail() {
@@ -18,7 +20,7 @@ export default function ConsignmentDetail() {
   const [reloadKey, setReloadKey] = useState(0);
   const [notice, setNotice] = useState(location.state?.notice || "");
   const [actionError, setActionError] = useState("");
-  const [cancelling, setCancelling] = useState(false);
+  const [cancelTarget, setCancelTarget] = useState(null);
 
   // Clear the one-time notice from history so a refresh doesn't show it again.
   useEffect(() => {
@@ -40,28 +42,17 @@ export default function ConsignmentDetail() {
     };
   }, [id, reloadKey]);
 
-  async function handleCancelBooking() {
-    const booking = consignment.activeBooking;
-    if (!window.confirm(`Cancel the delivery slot ${formatSlot(booking.slot)}?`)) return;
-    setActionError("");
-    setNotice("");
-    setCancelling(true);
-    try {
-      await customerApi.cancelBooking(booking.id);
-      setNotice("Delivery slot cancelled. You can choose a new one any time.");
-      setReloadKey((k) => k + 1);
-    } catch (err) {
-      setActionError(err.message);
-    } finally {
-      setCancelling(false);
-    }
+  function slotCancelled() {
+    setCancelTarget(null);
+    setNotice("Delivery slot cancelled. You can choose a new one any time.");
+    setReloadKey((k) => k + 1);
   }
 
   if (error) {
     return (
       <CustomerShell title="Parcel">
         <div className="form-error" role="alert">{error}</div>
-        <Link to="/customer" className="back-link"><ArrowLeft size={16} /> Back to my deliveries</Link>
+        <Link to="/customer/parcels" className="back-link"><ArrowLeft size={16} /> Back to my parcels</Link>
       </CustomerShell>
     );
   }
@@ -73,7 +64,9 @@ export default function ConsignmentDetail() {
   const c = consignment;
   const booking = c.activeBooking;
   const bookable = isBookable(c.status);
-  const canChange = bookable && booking?.status === "CONFIRMED";
+  const schedulable = canScheduleSlot(c.status);
+  const canChange = schedulable && booking?.status === "CONFIRMED";
+  const failedTry = c.status === "FAILED_DELIVERY" && c.lastAttempt?.status === "FAILED" ? c.lastAttempt : null;
 
   return (
     <CustomerShell
@@ -81,7 +74,10 @@ export default function ConsignmentDetail() {
       subtitle={<><code>{c.trackingNumber}</code> · {c.agency?.name}</>}
       actions={<StatusBadge status={c.status} />}
     >
-      <Link to="/customer" className="back-link"><ArrowLeft size={16} /> My deliveries</Link>
+      <div className="detail-links">
+        <Link to="/customer/parcels" className="back-link"><ArrowLeft size={16} /> My parcels</Link>
+        <Link to={`/customer/support/new?consignment=${c.id}`} className="text-link"><LifeBuoy size={16} /> Get help with this parcel</Link>
+      </div>
 
       {notice && <div className="form-success" role="status">{notice}</div>}
       {actionError && <div className="form-error" role="alert">{actionError}</div>}
@@ -105,7 +101,25 @@ export default function ConsignmentDetail() {
             <p className="muted">This parcel can no longer be scheduled.</p>
           )}
 
-          {bookable && !booking && (
+          {c.status === "OUT_FOR_DELIVERY" && (
+            <p className="muted">Your parcel is out for delivery, so the slot can't be changed now.</p>
+          )}
+
+          {failedTry && (
+            <div className="attempt-note" role="status">
+              <AlertTriangle size={17} aria-hidden="true" />
+              <p>
+                Delivery was tried on {formatDateTime(failedTry.attemptedAt)}
+                {failedTry.failureReason ? ` · ${failedTry.failureReason}` : ""}. Choose a new slot and the courier will try again.
+              </p>
+            </div>
+          )}
+
+          {c.deliveryPerson?.firstName && (
+            <p className="delivery-person"><User size={16} aria-hidden="true" /> {c.deliveryPerson.firstName} from {c.agency?.name} is delivering this parcel.</p>
+          )}
+
+          {schedulable && !booking && (
             <Link to={`/customer/consignments/${c.id}/slots`} className="primary-button">
               <CalendarPlus size={17} /> Choose a delivery slot
             </Link>
@@ -113,11 +127,11 @@ export default function ConsignmentDetail() {
 
           {canChange && (
             <div className="button-row">
-              <Link to={`/customer/consignments/${c.id}/slots`} className="secondary-button">
-                Change slot
+              <Link to={`/customer/consignments/${c.id}/slots`} className={failedTry ? "primary-button" : "secondary-button"}>
+                {failedTry ? "Choose a new slot" : "Change slot"}
               </Link>
-              <button type="button" className="danger-button" onClick={handleCancelBooking} disabled={cancelling}>
-                <XCircle size={16} /> {cancelling ? "Cancelling…" : "Cancel slot"}
+              <button type="button" className="danger-button" onClick={() => { setActionError(""); setNotice(""); setCancelTarget(booking); }}>
+                <XCircle size={16} /> Cancel slot
               </button>
             </div>
           )}
@@ -163,6 +177,17 @@ export default function ConsignmentDetail() {
           </dl>
         </section>
       </div>
+
+      <CancelSlotDialog
+        booking={cancelTarget}
+        onCancel={() => setCancelTarget(null)}
+        onDone={slotCancelled}
+        onError={(text) => {
+          setCancelTarget(null);
+          setActionError(text);
+          setReloadKey((k) => k + 1);
+        }}
+      />
     </CustomerShell>
   );
 }

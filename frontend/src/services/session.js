@@ -2,8 +2,8 @@
 // "Remember me" on  -> localStorage   (survives closing the browser)
 // "Remember me" off -> sessionStorage (cleared when the tab/browser closes)
 
-const TOKEN_KEY = "swiftslot.token";
-const USER_KEY = "swiftslot.user";
+const TOKEN_KEY = "ontime.token";
+const USER_KEY = "ontime.user";
 
 function store(kind) {
   try {

@@ -1,116 +1,190 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
-import { CalendarClock, ChevronRight, PackagePlus, RefreshCw } from "lucide-react";
+import {
+  ArrowRight, CheckCircle2, ClipboardList, History, LifeBuoy, Package, PackagePlus, RefreshCw, Truck,
+} from "lucide-react";
 import CustomerShell from "./CustomerShell";
-import StatusBadge from "../../components/StatusBadge";
+import ParcelCard from "../../components/ParcelCard";
+import ActiveDeliveryCard from "../../components/ActiveDeliveryCard";
+import CancelSlotDialog from "../../components/CancelSlotDialog";
+import StatTile from "../../components/StatTile";
+import BookingHistoryList, { sortBookingsByActivity } from "../../components/BookingHistoryList";
+import { useAuth } from "../../auth/useAuth";
+import { useApiData } from "../../hooks/useApiData";
 import { customerApi } from "../../services/api";
-import { formatSlot, isBookable } from "../../utils/format";
+import { greeting } from "../../utils/format";
+import { sortActive } from "../../utils/delivery";
 
-// Lists the customer's consignments with their booked delivery slot.
+const ACTIVE_COUNT = 3;
+const RECENT_COUNT = 4;
+const HISTORY_COUNT = 5;
+
+// Every figure here is counted from the customer's own records; with no
+// records every number is 0.
+function summarise(consignments) {
+  const count = (...statuses) => consignments.filter((c) => statuses.includes(c.status)).length;
+  return {
+    total: consignments.length,
+    inTransit: count("PICKED_UP", "IN_TRANSIT"),
+    outForDelivery: count("OUT_FOR_DELIVERY"),
+    delivered: count("DELIVERED"),
+  };
+}
+
 export default function CustomerHome() {
-  const [consignments, setConsignments] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [reloadKey, setReloadKey] = useState(0);
+  const { user } = useAuth();
+  const parcels = useApiData(() => customerApi.listConsignments(), { initial: [] });
+  const bookings = useApiData(() => customerApi.listBookings(), { initial: [] });
 
-  useEffect(() => {
-    let cancelled = false;
-    customerApi
-      .listConsignments()
-      .then((res) => {
-        if (cancelled) return;
-        setConsignments(res.data || []);
-        setError("");
-      })
-      .catch((err) => !cancelled && setError(err.message))
-      .finally(() => !cancelled && setLoading(false));
-    return () => {
-      cancelled = true;
-    };
-  }, [reloadKey]);
+  const consignments = parcels.data;
+  const stats = summarise(consignments);
+  const active = sortActive(consignments);
+  const [cancelBooking, setCancelBooking] = useState(null);
+  const [notice, setNotice] = useState({ type: "", text: "" });
+  const recent = consignments.slice(0, RECENT_COUNT); // API returns newest first
+  const history = sortBookingsByActivity(bookings.data).slice(0, HISTORY_COUNT);
+  const firstName = (user?.name || "").trim().split(/\s+/)[0];
 
-  function reload() {
-    setLoading(true);
-    setReloadKey((k) => k + 1);
+  function reloadAll() {
+    parcels.reload();
+    bookings.reload();
   }
 
-  const active = consignments.filter((c) => isBookable(c.status));
-  const needsSlot = active.filter((c) => !c.activeBooking).length;
+  function slotCancelled() {
+    setCancelBooking(null);
+    setNotice({ type: "success", text: "Delivery slot cancelled. The parcel is still booked; choose a new slot any time." });
+    parcels.reload({ quiet: true });
+    bookings.reload({ quiet: true });
+  }
 
   return (
-    <CustomerShell
-      title="My deliveries"
-      subtitle="Your parcels, their delivery slots and current status."
-      actions={
-        <Link to="/customer/consignments/new" className="primary-button compact">
-          <PackagePlus size={16} /> Book a delivery
-        </Link>
-      }
-    >
-      {error && <div className="form-error" role="alert">{error}</div>}
-
-      {!loading && !error && consignments.length > 0 && (
-        <div className="stat-row">
-          <div className="stat-tile"><strong>{consignments.length}</strong><span>Total parcels</span></div>
-          <div className="stat-tile"><strong>{active.length}</strong><span>In progress</span></div>
-          <div className={`stat-tile${needsSlot ? " attention" : ""}`}>
-            <strong>{needsSlot}</strong><span>Need a delivery slot</span>
-          </div>
+    <CustomerShell>
+      <section className="welcome-card">
+        <div>
+          <h1 className="welcome-kicker">{greeting()}{firstName ? `, ${firstName}` : ""}</h1>
+          <p className="welcome-title">Send a parcel at a time that suits you.</p>
+          <p className="welcome-sub">Book a parcel, pick a delivery slot and follow it here.</p>
         </div>
-      )}
+        <Link to="/customer/consignments/new" className="primary-button book-cta">
+          <PackagePlus size={22} /> Book a parcel
+        </Link>
+      </section>
 
-      <section className="panel">
-        <div className="panel-header">
-          <h2>Parcels</h2>
-          <button type="button" className="icon-button" onClick={reload} disabled={loading} aria-label="Refresh">
-            <RefreshCw size={16} />
+      {parcels.error ? (
+        <div className="panel load-error" role="alert">
+          <p>We couldn't load your parcels. {parcels.error}</p>
+          <button type="button" className="secondary-button compact" onClick={reloadAll}>
+            <RefreshCw size={16} /> Try again
           </button>
         </div>
+      ) : (
+        <>
+          <section className="stat-grid" aria-label="Your parcels at a glance" aria-busy={parcels.loading}>
+            <StatTile icon={ClipboardList} label="Total bookings" value={stats.total} loading={parcels.loading} />
+            <StatTile icon={Package} label="In transit" hint="Picked up or on the way" value={stats.inTransit} loading={parcels.loading} />
+            <StatTile icon={Truck} label="Out for delivery" value={stats.outForDelivery} loading={parcels.loading} tone="amber" />
+            <StatTile icon={CheckCircle2} label="Delivered" value={stats.delivered} loading={parcels.loading} tone="green" />
+          </section>
 
-        {loading ? (
-          <p className="muted">Loading your parcels…</p>
-        ) : error ? (
-          <div className="empty-state small">
-            <p>We couldn't load your parcels. Please try again.</p>
-            <button type="button" className="secondary-button compact" onClick={reload}>Try again</button>
-          </div>
-        ) : consignments.length === 0 ? (
-          <div className="empty-state">
-            <PackagePlus size={30} />
-            <h3>No parcels yet</h3>
-            <p>Book your first delivery and choose a time slot that suits the receiver.</p>
-            <Link to="/customer/consignments/new" className="primary-button compact">Book a delivery</Link>
-          </div>
+          <section className="panel" aria-labelledby="active-title" aria-busy={parcels.loading}>
+            <div className="panel-header">
+              <h2 id="active-title"><Truck size={19} /> Active deliveries</h2>
+              {active.length > ACTIVE_COUNT && (
+                <Link to="/customer/parcels?show=active" className="text-link">See all {active.length} <ArrowRight size={15} /></Link>
+              )}
+            </div>
+            {notice.text && (
+              <div className={notice.type === "error" ? "form-error" : "form-success"} role={notice.type === "error" ? "alert" : "status"}>{notice.text}</div>
+            )}
+            {parcels.loading ? (
+              <p className="muted">Loading…</p>
+            ) : active.length === 0 ? (
+              <div className="upcoming-empty">
+                <p>{stats.total ? "Nothing on its way right now." : "You have no deliveries yet."}</p>
+                <Link to="/customer/consignments/new" className="text-link">Book a parcel <ArrowRight size={15} /></Link>
+              </div>
+            ) : (
+              <div className="delivery-list">
+                {active.slice(0, ACTIVE_COUNT).map((c) => (
+                  <ActiveDeliveryCard
+                    key={c.id}
+                    consignment={c}
+                    onCancelSlot={(b) => {
+                      setNotice({ type: "", text: "" });
+                      setCancelBooking(b);
+                    }}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="panel" aria-labelledby="recent-title">
+            <div className="panel-header">
+              <h2 id="recent-title"><Package size={19} /> Recent parcels</h2>
+              <div className="panel-tools">
+                {consignments.length > RECENT_COUNT && (
+                  <Link to="/customer/parcels" className="text-link">See all {consignments.length} <ArrowRight size={15} /></Link>
+                )}
+                <button type="button" className="icon-button" onClick={reloadAll} disabled={parcels.loading} aria-label="Refresh">
+                  <RefreshCw size={17} />
+                </button>
+              </div>
+            </div>
+            {parcels.loading ? (
+              <p className="muted">Loading your parcels…</p>
+            ) : recent.length === 0 ? (
+              <div className="empty-state">
+                <PackagePlus size={34} />
+                <h3>No parcels yet</h3>
+                <p>Book your first parcel and choose a delivery time when someone will be home.</p>
+                <Link to="/customer/consignments/new" className="primary-button compact">Book a parcel</Link>
+              </div>
+            ) : (
+              <div className="parcel-grid">
+                {recent.map((c) => <ParcelCard key={c.id} consignment={c} />)}
+              </div>
+            )}
+          </section>
+        </>
+      )}
+
+      <section className="panel" aria-labelledby="history-title">
+        <div className="panel-header">
+          <h2 id="history-title"><History size={19} /> Booking history</h2>
+          {bookings.data.length > HISTORY_COUNT && (
+            <Link to="/customer/bookings" className="text-link">Full history <ArrowRight size={15} /></Link>
+          )}
+        </div>
+        {bookings.loading ? (
+          <p className="muted">Loading…</p>
+        ) : bookings.error ? (
+          <p className="muted">Couldn't load booking history. {bookings.error}</p>
+        ) : history.length === 0 ? (
+          <p className="muted">No delivery slots booked yet. Slots you book, change or cancel will appear here.</p>
         ) : (
-          <ul className="consignment-list">
-            {consignments.map((c) => (
-              <li key={c.id}>
-                <Link to={`/customer/consignments/${c.id}`} className="consignment-row">
-                  <div className="consignment-main">
-                    <div className="consignment-title">
-                      <strong>{c.receiverName}</strong>
-                      <StatusBadge status={c.status} />
-                    </div>
-                    <small>
-                      <code>{c.trackingNumber}</code> · {c.agency?.name} · to {c.receiverPostalCode}
-                    </small>
-                  </div>
-                  <div className="consignment-slot">
-                    {c.activeBooking ? (
-                      <span><CalendarClock size={15} /> {formatSlot(c.activeBooking.slot)}</span>
-                    ) : isBookable(c.status) ? (
-                      <span className="needs-slot">Choose a delivery slot</span>
-                    ) : (
-                      <span className="muted">No slot</span>
-                    )}
-                  </div>
-                  <ChevronRight size={18} className="row-chevron" />
-                </Link>
-              </li>
-            ))}
-          </ul>
+          <BookingHistoryList bookings={history} />
         )}
       </section>
+      <section className="panel help-panel" aria-labelledby="help-title">
+        <LifeBuoy size={26} aria-hidden="true" />
+        <div>
+          <h2 id="help-title">Need help with a delivery?</h2>
+          <p>Tell us what's wrong. Requests about a parcel go straight to its courier, and replies appear in Help.</p>
+        </div>
+        <Link to="/customer/support" className="secondary-button compact">Contact customer care</Link>
+      </section>
+
+      <CancelSlotDialog
+        booking={cancelBooking}
+        onCancel={() => setCancelBooking(null)}
+        onDone={slotCancelled}
+        onError={(text) => {
+          setCancelBooking(null);
+          setNotice({ type: "error", text });
+          parcels.reload({ quiet: true });
+        }}
+      />
     </CustomerShell>
   );
 }

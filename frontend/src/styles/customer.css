@@ -1,117 +1,4 @@
-/* Customer screens: overview, booking form, slot picker, parcel detail, tracking. */
-
-/* ---- Overview ---- */
-.stat-row {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 16px;
-  margin-bottom: 20px;
-}
-
-.stat-tile {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 20px 22px;
-  border-radius: var(--radius-lg);
-  background: var(--ivory);
-  border: 1px solid var(--line);
-  box-shadow: var(--shadow-sm);
-}
-
-.stat-tile strong {
-  color: var(--forest);
-  font-family: var(--font-display);
-  font-size: 30px;
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.1;
-}
-
-.stat-tile span {
-  color: var(--ink-2);
-  font-size: var(--text-sm);
-}
-
-.stat-tile.attention {
-  background: var(--amber-soft);
-  border-color: #f6cfaa;
-}
-
-.stat-tile.attention strong {
-  color: var(--amber-ink);
-}
-
-.consignment-list {
-  list-style: none;
-}
-
-.consignment-list li + li {
-  border-top: 1px solid var(--line);
-}
-
-.consignment-row {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 16px 10px;
-  border-radius: var(--radius);
-  color: inherit;
-  text-decoration: none;
-  transition: background-color 0.15s var(--ease);
-}
-
-.consignment-row:hover {
-  background: var(--surface-sunken);
-}
-
-.consignment-main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.consignment-title {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.consignment-title strong {
-  font-size: var(--text-md);
-}
-
-.consignment-main small {
-  overflow: hidden;
-  color: var(--ink-3);
-  font-size: var(--text-sm);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.consignment-slot {
-  flex-shrink: 0;
-  font-size: var(--text-sm);
-}
-
-.consignment-slot span {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-}
-
-.needs-slot {
-  color: var(--amber-ink);
-  font-weight: 700;
-}
-
-.row-chevron {
-  flex-shrink: 0;
-  color: var(--ink-3);
-}
+/* Customer screens: booking form, slot picker, parcel detail, tracking. */
 
 /* ---- Booking form ---- */
 .booking-form {
@@ -569,40 +456,10 @@
 }
 
 @media (max-width: 640px) {
-  .stat-row {
-    gap: 8px;
-  }
-
-  .stat-tile {
-    padding: 14px 12px;
-  }
-
-  .stat-tile strong {
-    font-size: 24px;
-  }
-
-  .stat-tile span {
-    font-size: var(--text-xs);
-  }
-
   .form-grid,
   .address-pair,
   .button-row {
     grid-template-columns: 1fr;
-  }
-
-  .consignment-row {
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-
-  .consignment-slot {
-    order: 3;
-    width: 100%;
-  }
-
-  .row-chevron {
-    display: none;
   }
 
   .step-label {
@@ -617,4 +474,30 @@
   .track-row {
     flex-direction: column;
   }
+}
+
+/* Parcel page: last failed attempt and who is delivering. */
+.attempt-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  color: var(--ink);
+  background: var(--danger-soft);
+}
+
+.attempt-note svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--danger);
+}
+
+.delivery-person {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+  color: var(--ink-2);
 }
