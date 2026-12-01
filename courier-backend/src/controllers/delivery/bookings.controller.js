@@ -16,6 +16,9 @@ import {
   sendControllerError,
 } from "./shared.js";
 
+// The courier is already on the way, so the window is fixed.
+const OUT_FOR_DELIVERY_MESSAGE = "Your parcel is already out for delivery, so its slot can't be changed or cancelled now. Contact customer care if you need help.";
+
 const bookingInclude = {
   consignment: {
     select: {
@@ -109,6 +112,10 @@ export async function createBooking(req, res, next) {
         return { error: "consignment_not_bookable" };
       }
 
+      if (consignment.status === "OUT_FOR_DELIVERY") {
+        return { error: "out_for_delivery" };
+      }
+
       const activeBooking = await tx.booking.findFirst({
         where: {
           consignmentId,
@@ -131,13 +138,15 @@ export async function createBooking(req, res, next) {
         where: {
           id: slotId,
         },
+        include: { agency: { select: { isActive: true } } },
       });
 
       if (!slot || slot.agencyId !== consignment.agencyId) {
         return { error: "slot_not_found" };
       }
 
-      if (!slot.isActive) {
+      // A deactivated agency's slots are closed to new bookings.
+      if (!slot.isActive || !slot.agency.isActive) {
         return { error: "slot_inactive" };
       }
 
@@ -184,6 +193,13 @@ export async function createBooking(req, res, next) {
       return res.status(404).json({
         success: false,
         message: "Consignment not found",
+      });
+    }
+
+    if (result.error === "out_for_delivery") {
+      return res.status(409).json({
+        success: false,
+        message: OUT_FOR_DELIVERY_MESSAGE,
       });
     }
 
@@ -365,6 +381,14 @@ export async function cancelBooking(req, res, next) {
         return { error: "not_confirmed" };
       }
 
+      const parcel = await tx.consignment.findUnique({
+        where: { id: current.consignmentId },
+        select: { status: true },
+      });
+      if (parcel?.status === "OUT_FOR_DELIVERY") {
+        return { error: "out_for_delivery" };
+      }
+
       await lockSlots(tx, [current.slotId]);
 
       const updated = await tx.booking.update({
@@ -393,6 +417,13 @@ export async function cancelBooking(req, res, next) {
       return res.status(404).json({
         success: false,
         message: "Booking not found",
+      });
+    }
+
+    if (result.error === "out_for_delivery") {
+      return res.status(409).json({
+        success: false,
+        message: OUT_FOR_DELIVERY_MESSAGE,
       });
     }
 
@@ -491,6 +522,10 @@ export async function rescheduleBooking(req, res, next) {
         return { error: "consignment_not_bookable" };
       }
 
+      if (consignment.status === "OUT_FOR_DELIVERY") {
+        return { error: "out_for_delivery" };
+      }
+
       if (current.slotId === slotId) {
         return { error: "same_slot" };
       }
@@ -501,13 +536,14 @@ export async function rescheduleBooking(req, res, next) {
         where: {
           id: slotId,
         },
+        include: { agency: { select: { isActive: true } } },
       });
 
       if (!target || target.agencyId !== current.agencyId) {
         return { error: "slot_not_found" };
       }
 
-      if (!target.isActive) {
+      if (!target.isActive || !target.agency.isActive) {
         return { error: "slot_inactive" };
       }
 
@@ -554,6 +590,13 @@ export async function rescheduleBooking(req, res, next) {
       return res.status(404).json({
         success: false,
         message: "Booking not found",
+      });
+    }
+
+    if (result.error === "out_for_delivery") {
+      return res.status(409).json({
+        success: false,
+        message: OUT_FOR_DELIVERY_MESSAGE,
       });
     }
 

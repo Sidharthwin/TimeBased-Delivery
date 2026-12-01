@@ -1,7 +1,7 @@
 import prisma from "../../config/database.js";
 import {
-  CONSIGNMENT_TERMINAL_STATUSES, dateOnly, dayBounds, fail, isDatabaseConflict, isUuid,
-  lockBooking, lockConsignment, lockSlot, sendControllerError, VALID_CONSIGNMENT_TRANSITIONS,
+  CONSIGNMENT_TERMINAL_STATUSES, dateLabel, dateOnly, dayBounds, fail, isDatabaseConflict, isUuid,
+  lockBooking, lockConsignment, lockSlot, sendControllerError, timeLabel, VALID_CONSIGNMENT_TRANSITIONS,
 } from "./shared.js";
 
 const deliverySelect = {
@@ -20,6 +20,21 @@ const deliverySelect = {
   packageWeight: true,
   updatedAt: true,
 };
+
+// The delivery window the customer booked (the latest confirmed/completed booking).
+const slotBooking = {
+  where: { status: { in: ["CONFIRMED", "COMPLETED"] } },
+  orderBy: { bookedAt: "desc" },
+  take: 1,
+  select: { status: true, slotDate: true, slotStartTime: true, slotEndTime: true },
+};
+
+const slotOf = (bookings) => {
+  const b = bookings?.[0];
+  return b ? { date: dateLabel(b.slotDate), startTime: timeLabel(b.slotStartTime), endTime: timeLabel(b.slotEndTime), bookingStatus: b.status } : null;
+};
+
+const withSlot = ({ bookings, ...consignment }) => ({ ...consignment, slot: slotOf(bookings) });
 
 const attemptInclude = {
   worker: { select: { id: true, name: true } },
@@ -66,12 +81,19 @@ async function completeBooking(tx, consignmentId, workerId) {
 
 export async function listWorkerConsignments(req, res, next) {
   try {
-    const assignments = await prisma.deliveryAssignment.findMany({
-      where: { employeeId: req.user.userId, agencyId: req.agency.id, isActive: true },
-      orderBy: { assignedAt: "desc" },
-      include: { consignment: { select: deliverySelect } },
+    const [assignments, agency] = await Promise.all([
+      prisma.deliveryAssignment.findMany({
+        where: { employeeId: req.user.userId, agencyId: req.agency.id, isActive: true },
+        orderBy: { assignedAt: "desc" },
+        include: { consignment: { select: { ...deliverySelect, bookings: slotBooking } } },
+      }),
+      prisma.courierAgency.findUnique({ where: { id: req.agency.id }, select: { id: true, name: true } }),
+    ]);
+    return res.status(200).json({
+      success: true,
+      agency,
+      data: assignments.map((row) => ({ assignmentId: row.id, assignedAt: row.assignedAt, consignment: withSlot(row.consignment) })),
     });
-    return res.status(200).json({ success: true, data: assignments.map((row) => ({ assignmentId: row.id, assignedAt: row.assignedAt, consignment: row.consignment })) });
   } catch (error) {
     return sendControllerError(res, next, error);
   }
@@ -82,10 +104,36 @@ export async function getWorkerConsignment(req, res, next) {
     if (!isUuid(req.params.id)) fail(404, "Consignment not found");
     const assignment = await prisma.deliveryAssignment.findFirst({
       where: { consignmentId: req.params.id, employeeId: req.user.userId, agencyId: req.agency.id, isActive: true },
-      include: { consignment: { select: { ...deliverySelect, statusHistory: { orderBy: { createdAt: "asc" }, select: { fromStatus: true, toStatus: true, createdAt: true } }, deliveryAttempts: { orderBy: { attemptedAt: "asc" }, select: { status: true, failureReason: true, notes: true, attemptedAt: true } } } } },
+      include: { consignment: { select: { ...deliverySelect, statusHistory: { orderBy: { createdAt: "asc" }, select: { fromStatus: true, toStatus: true, createdAt: true } }, deliveryAttempts: { orderBy: { attemptedAt: "asc" }, select: { status: true, failureReason: true, notes: true, attemptedAt: true } }, bookings: slotBooking } } },
     });
     if (!assignment) fail(404, "Consignment not found");
-    return res.status(200).json({ success: true, data: assignment.consignment });
+    return res.status(200).json({ success: true, data: { ...withSlot(assignment.consignment), assignedAt: assignment.assignedAt } });
+  } catch (error) {
+    return sendControllerError(res, next, error);
+  }
+}
+
+// GET /api/delivery/worker/attempts?date=YYYY-MM-DD
+// The worker's own recorded attempts (delivered parcels leave the active list,
+// so this is how a worker sees what they finished).
+export async function listWorkerAttempts(req, res, next) {
+  try {
+    const where = { workerId: req.user.userId, consignment: { agencyId: req.agency.id } };
+    if (req.query.date !== undefined) {
+      const parsed = dateOnly(req.query.date, { allowPast: true });
+      if (!parsed) fail(400, "date must use YYYY-MM-DD format");
+      where.attemptedAt = dayBounds(parsed);
+    }
+    const attempts = await prisma.deliveryAttempt.findMany({
+      where,
+      orderBy: { attemptedAt: "desc" },
+      take: 100,
+      select: {
+        id: true, status: true, failureReason: true, notes: true, attemptedAt: true,
+        consignment: { select: { id: true, trackingNumber: true, status: true, receiverName: true, receiverPostalCode: true } },
+      },
+    });
+    return res.status(200).json({ success: true, data: attempts });
   } catch (error) {
     return sendControllerError(res, next, error);
   }

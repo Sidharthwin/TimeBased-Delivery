@@ -2,144 +2,10 @@
 import prisma from "../config/database.js";
 import { AgencyRole } from "../generated/prisma-js/index.js";
 import bcrypt from "bcrypt";
+import { recordAudit } from "../services/audit.js";
 
-export const createAgency = async (req, res, next) => {
-    try {
-        const { name, slug, admin } = req.body;
-
-        // Validating required fields
-        if (!name || !slug || !admin?.name || !admin?.email || !admin?.password) {
-            return res.status(400).json({
-                success: false,
-                message: "All agency and admin fields are required"
-            });
-        }
-
-        const normalizedSlug = slug.trim().toLowerCase();
-        const normalizedEmail = admin.email.trim().toLowerCase();
-
-        if (!normalizedSlug || !name.trim() || !admin.name.trim() ||
-            !normalizedEmail || typeof admin.password !== "string" ||
-            admin.password.length < 8) {
-            return res.status(400).json({
-                success: false,
-                message: "Invalid agency or admin details"
-            });
-        }
-
-        // Checking whether the agency slug already exists
-        const existingAgency = await prisma.courierAgency.findUnique({
-            where: { slug: normalizedSlug }
-        });
-
-        if (existingAgency) {
-            return res.status(409).json({
-                success: false,
-                message: "Agency slug already exists"
-            });
-        }
-
-        // Checking whether the admin email already exists
-        const existingUser = await prisma.user.findUnique({
-            where: { email: normalizedEmail }
-        });
-
-        if (existingUser) {
-            return res.status(409).json({
-                success: false,
-                message: "Admin email already exists"
-            });
-        }
-
-        // Hash the admin password
-        const passwordHash = await bcrypt.hash(admin.password, 12);
-
-        // Create agency, user and membership together
-        const result = await prisma.$transaction(async (tx) => {
-            const agency = await tx.courierAgency.create({
-                data: {
-                    name: name.trim(),
-                    slug: normalizedSlug
-                }
-            });
-
-            const user = await tx.user.create({
-                data: {
-                    name: admin.name.trim(),
-                    email: normalizedEmail,
-                    passwordHash
-                }
-            });
-
-            const membership = await tx.agencyUser.create({
-                data: {
-                    userId: user.id,
-                    agencyId: agency.id,
-                    role: "AGENCY_ADMIN"
-                }
-            });
-
-            return {
-                agency,
-                user,
-                membership
-            };
-        });
-
-        return res.status(201).json({
-            success: true,
-            message: "Courier agency created successfully",
-            data: {
-                agency: result.agency,
-                admin: {
-                    id: result.user.id,
-                    name: result.user.name,
-                    email: result.user.email
-                },
-                membership: {
-                    id: result.membership.id,
-                    role: result.membership.role
-                }
-            }
-        });
-
-    } catch (error) {
-        if (error.code === "P2002") {
-            return res.status(409).json({
-                success: false,
-                message: "Agency slug or admin email already exists"
-            });
-        }
-
-        next(error);
-    }
-};
-
-export const getAllAgencies = async (req, res, next) => {
-    try {
-        const agencies = await prisma.courierAgency.findMany({
-            orderBy: {
-                createdAt: "desc"
-            },
-            include: {
-                _count: {
-                    select: {
-                        userMemberships: true
-                    }
-                }
-            }
-        });
-
-        return res.status(200).json({
-            success: true,
-            count: agencies.length,
-            data: agencies
-        });
-
-    } catch (error) {
-        next(error);
-    }
-};
+// Agency creation and listing for the platform admin live in
+// admin.controller.js (also served at POST/GET /api/agencies).
 
 // Lets a signed-in customer pick a courier: agencies whose service areas cover
 // every requested postal code. Only public fields are returned.
@@ -159,6 +25,8 @@ export const getServingAgencies = async (req, res, next) => {
 
         const agencies = await prisma.courierAgency.findMany({
             where: {
+                // Only agencies the platform admin has activated are offered.
+                isActive: true,
                 AND: codes.map((postalCode) => ({ serviceAreas: { some: { postalCode } } }))
             },
             orderBy: { name: "asc" },
@@ -236,6 +104,11 @@ export const createServiceArea = async (req, res, next) => {
                 state: state.trim(),
                 postalCode: postalCode.trim()
             }
+        });
+
+        await recordAudit(req, {
+            action: "SERVICE_AREA_ADDED", entityType: "Agency", entityId: req.agency.id,
+            summary: `Agency added PIN ${serviceArea.postalCode} (${serviceArea.name})`
         });
 
         return res.status(201).json({
@@ -355,6 +228,12 @@ export const createEmployee = async (req, res, next) => {
             return { employee, membership };
         });
 
+        await recordAudit(req, {
+            action: "EMPLOYEE_CREATED", entityType: "AgencyUser", entityId: result.membership.id,
+            summary: `Added ${result.membership.role === "DISPATCHER" ? "dispatcher" : "delivery worker"} ${normalizedEmail}`,
+            metadata: { agencyId: req.agency.id }
+        });
+
         // 6. Send response
         return res.status(201).json({
             success: true,
@@ -436,6 +315,12 @@ export const updateEmployeeStatus = async (req, res, next) => {
                     }
                 }
             }
+        });
+
+        await recordAudit(req, {
+            action: isActive ? "EMPLOYEE_ACTIVATED" : "EMPLOYEE_DEACTIVATED", entityType: "AgencyUser", entityId: updatedMembership.id,
+            summary: `${isActive ? "Reactivated" : "Deactivated"} ${updatedMembership.user.email}`,
+            metadata: { agencyId: req.agency.id }
         });
 
         return res.status(200).json({

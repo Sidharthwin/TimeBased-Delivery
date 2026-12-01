@@ -69,7 +69,7 @@ export async function listAvailableSlots(req, res, next) {
     const date = dateOnly(dateParam);
     if (!isUuid(agencyId) || !date) fail(400, "A valid agencyId and future YYYY-MM-DD date are required");
     const slots = await prisma.deliverySlot.findMany({
-      where: { agencyId, date, isActive: true }, orderBy: { startTime: "asc" }, select: slotSelect,
+      where: { agencyId, date, isActive: true, agency: { isActive: true } }, orderBy: { startTime: "asc" }, select: slotSelect,
     });
     const counts = await prisma.booking.groupBy({
       by: ["slotId"], where: { slotId: { in: slots.map((slot) => slot.id) }, status: "CONFIRMED" }, _count: { _all: true },
@@ -106,6 +106,28 @@ export async function updateSlot(req, res, next) {
     return res.status(200).json({ success: true, data: slotView(result.slot, result.booked) });
   } catch (error) {
     if (isDatabaseConflict(error)) return res.status(409).json({ success: false, message: "The slot overlaps another active slot or conflicts with existing data" });
+    return sendControllerError(res, next, error);
+  }
+}
+
+// Re-opens a slot that was switched off. Past slots stay closed, and the
+// database's overlap constraint still rejects a slot that clashes with another
+// active one.
+export async function activateSlot(req, res, next) {
+  try {
+    if (!isUuid(req.params.id)) fail(404, "Delivery slot not found");
+    const result = await prisma.$transaction(async (tx) => {
+      const existing = await tx.deliverySlot.findFirst({ where: { id: req.params.id, agencyId: req.agency.id }, select: slotSelect });
+      if (!existing) fail(404, "Delivery slot not found");
+      if (!dateOnly(dateLabel(existing.date))) fail(409, "A slot in the past cannot be re-opened");
+      if (!await lockAgency(tx, req.agency.id) || !await lockSlot(tx, existing.id)) fail(404, "Delivery slot not found");
+      const slot = await tx.deliverySlot.update({ where: { id: existing.id }, data: { isActive: true }, select: slotSelect });
+      const booked = await tx.booking.count({ where: { slotId: existing.id, status: "CONFIRMED" } });
+      return { slot, booked };
+    });
+    return res.status(200).json({ success: true, data: slotView(result.slot, result.booked) });
+  } catch (error) {
+    if (isDatabaseConflict(error)) return res.status(409).json({ success: false, message: "Another active slot already overlaps this time" });
     return sendControllerError(res, next, error);
   }
 }

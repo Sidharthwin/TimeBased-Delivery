@@ -1,8 +1,9 @@
 
 import express from "express";
-import { createAgency , getAllAgencies , getServingAgencies , getEmployees, createEmployee, updateEmployeeStatus, createServiceArea, getServiceAreas } from "../controllers/agency.controller.js";
+import { getServingAgencies , getEmployees, createEmployee, updateEmployeeStatus, createServiceArea, getServiceAreas } from "../controllers/agency.controller.js";
 import authenticateToken from "../middleware/auth.middleware.js";
 import { authorizeRoles } from "../middleware/role.middleware.js";
+import { createAgency, listAgencies } from "../controllers/admin.controller.js";
 import { authorizeAgencyRoles  } from "../middleware/agency.middleware.js";
 
 const router = express.Router();
@@ -27,7 +28,7 @@ router.get(
     "/",
     authenticateToken,
     authorizeRoles("PLATFORM_ADMIN"),
-    getAllAgencies
+    listAgencies
 );
 
 // Any signed-in user (customers) can look up which agencies serve their postal codes.
@@ -44,10 +45,11 @@ router.post(
     createEmployee
 );
 
+// Dispatchers read the team list to assign parcels; only admins change it.
 router.get(
     "/employees",
     authenticateToken,
-    authorizeAgencyRoles("AGENCY_ADMIN"),
+    authorizeAgencyRoles("AGENCY_ADMIN", "DISPATCHER"),
     getEmployees
 );
 

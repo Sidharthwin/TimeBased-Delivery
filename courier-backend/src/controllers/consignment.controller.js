@@ -48,6 +48,31 @@ const withActiveBooking = ({ bookings, ...consignment }) => ({
     activeBooking: bookings?.[0] ? bookingView(bookings[0]) : null
 });
 
+// What a customer may see about who is delivering and how the last try went:
+// the worker's first name only, and the attempt outcome without staff notes.
+const customerDeliveryInclude = {
+    assignments: {
+        where: { isActive: true },
+        take: 1,
+        select: { assignedAt: true, employee: { select: { name: true } } }
+    },
+    deliveryAttempts: {
+        orderBy: { attemptedAt: "desc" },
+        take: 1,
+        select: { status: true, failureReason: true, attemptedAt: true }
+    }
+};
+
+const firstName = (name) => (name || "").trim().split(/\s+/)[0] || null;
+
+const withCustomerDelivery = ({ assignments, deliveryAttempts, ...consignment }) => ({
+    ...withActiveBooking(consignment),
+    deliveryPerson: assignments?.[0]
+        ? { firstName: firstName(assignments[0].employee?.name), assignedAt: assignments[0].assignedAt }
+        : null,
+    lastAttempt: deliveryAttempts?.[0] ?? null
+});
+
 export const createConsignment = async (req, res, next) => {
     try {
         const {
@@ -97,6 +122,14 @@ export const createConsignment = async (req, res, next) => {
                 success: false,
                 message: "Package weight must be a positive number in kilograms with at most three decimal places"
             });
+        }
+
+        const agency = await prisma.courierAgency.findUnique({ where: { id: agencyId }, select: { isActive: true } });
+        if (!agency) {
+            return res.status(400).json({ success: false, message: "The selected courier agency is invalid" });
+        }
+        if (!agency.isActive) {
+            return res.status(422).json({ success: false, message: "This courier agency isn't accepting new parcels right now. Please choose another." });
         }
 
         const postalCodes = [...new Set([senderPostalCode.trim(), receiverPostalCode.trim()])];
@@ -167,10 +200,11 @@ export const listCustomerConsignments = async (req, res, next) => {
             orderBy: { createdAt: "desc" },
             include: {
                 agency: { select: { id: true, name: true } },
-                bookings: activeBookingInclude
+                bookings: activeBookingInclude,
+                ...customerDeliveryInclude
             }
         });
-        return res.status(200).json({ success: true, data: consignments.map(withActiveBooking) });
+        return res.status(200).json({ success: true, data: consignments.map(withCustomerDelivery) });
     } catch (error) {
         return next(error);
     }
@@ -185,7 +219,18 @@ export const listAgencyConsignments = async (req, res, next) => {
         }
         const page = Number(pageValue);
         const limit = Number(limitValue);
-        const { status, trackingNumber } = req.query;
+        const { status, trackingNumber, q, assigned, slot } = req.query;
+        const search = typeof q === "string" ? q.trim().slice(0, 100) : "";
+        if (assigned !== undefined && !["yes", "no"].includes(assigned)) {
+            return res.status(400).json({ success: false, message: "assigned must be yes or no" });
+        }
+        if (slot !== undefined && !["booked", "none"].includes(slot)) {
+            return res.status(400).json({ success: false, message: "slot must be booked or none" });
+        }
+        // Work queues only make sense for parcels that are still open.
+        const openOnly = assigned === "no" || slot === "none"
+            ? { status: status || { notIn: ["DELIVERED", "CANCELLED"] } }
+            : {};
 
         if (!Number.isInteger(page) || page < 1 || !Number.isInteger(limit) || limit < 1 || limit > 100) {
             return res.status(400).json({ success: false, message: "Page must be positive and limit must be between 1 and 100" });
@@ -200,21 +245,48 @@ export const listAgencyConsignments = async (req, res, next) => {
         const where = {
             agencyId: req.agency.id,
             ...(status ? { status } : {}),
-            ...(trackingNumber ? { trackingNumber: trackingNumber.trim() } : {})
+            ...(trackingNumber ? { trackingNumber: trackingNumber.trim() } : {}),
+            ...openOnly,
+            ...(assigned === "yes" ? { assignments: { some: { isActive: true } } } : {}),
+            ...(assigned === "no" ? { assignments: { none: { isActive: true } } } : {}),
+            ...(slot === "booked" ? { bookings: { some: { status: { in: ["CONFIRMED", "COMPLETED"] } } } } : {}),
+            ...(slot === "none" ? { bookings: { none: { status: { in: ["CONFIRMED", "COMPLETED"] } } } } : {}),
+            // Free-text search: tracking number, receiver, or the booking customer.
+            ...(search ? {
+                OR: [
+                    { trackingNumber: { contains: search, mode: "insensitive" } },
+                    { receiverName: { contains: search, mode: "insensitive" } },
+                    { receiverPostalCode: { startsWith: search } },
+                    { customer: { name: { contains: search, mode: "insensitive" } } },
+                    { customer: { email: { contains: search, mode: "insensitive" } } }
+                ]
+            } : {})
         };
         const [items, total] = await prisma.$transaction([
             prisma.consignment.findMany({
                 where,
                 orderBy: { createdAt: "desc" },
                 skip: (page - 1) * limit,
-                take: limit
+                take: limit,
+                include: {
+                    customer: { select: { name: true, email: true } },
+                    bookings: activeBookingInclude,
+                    assignments: {
+                        where: { isActive: true },
+                        take: 1,
+                        select: { id: true, assignedAt: true, employee: { select: { id: true, name: true } } }
+                    }
+                }
             }),
             prisma.consignment.count({ where })
         ]);
 
         return res.status(200).json({
             success: true,
-            data: items,
+            data: items.map(({ assignments, ...item }) => ({
+                ...withActiveBooking(item),
+                activeAssignment: assignments[0] ?? null
+            })),
             pagination: { page, limit, total, totalPages: Math.ceil(total / limit) }
         });
     } catch (error) {
@@ -237,10 +309,10 @@ export const getConsignment = async (req, res, next) => {
                         agencyId: req.user.agencyId
                     }
                 },
-                select: { isActive: true, role: true }
+                select: { isActive: true, role: true, agency: { select: { isActive: true } } }
             });
 
-            if (!membership?.isActive || !["AGENCY_ADMIN", "DISPATCHER", "DELIVERY_WORKER"].includes(membership.role)) {
+            if (!membership?.isActive || !membership.agency.isActive || !["AGENCY_ADMIN", "DISPATCHER", "DELIVERY_WORKER"].includes(membership.role)) {
                 return res.status(403).json({ success: false, message: "Active agency membership required" });
             }
             if (membership.role === "DELIVERY_WORKER") {
@@ -261,14 +333,37 @@ export const getConsignment = async (req, res, next) => {
                     orderBy: { createdAt: "asc" },
                     select: { fromStatus: true, toStatus: true, createdAt: true }
                 },
-                bookings: activeBookingInclude
+                bookings: activeBookingInclude,
+                // Agency staff also see who the parcel is with and how deliveries went.
+                ...(req.user.agencyId ? {
+                    customer: { select: { name: true, email: true } },
+                    assignments: {
+                        where: { isActive: true },
+                        take: 1,
+                        select: { id: true, assignedAt: true, employee: { select: { id: true, name: true } } }
+                    },
+                    deliveryAttempts: {
+                        orderBy: { attemptedAt: "desc" },
+                        select: { id: true, status: true, failureReason: true, notes: true, attemptedAt: true, worker: { select: { name: true } } }
+                    }
+                } : customerDeliveryInclude)
             }
         });
 
         if (!consignment) {
             return res.status(404).json({ success: false, message: "Consignment not found" });
         }
-        return res.status(200).json({ success: true, data: withActiveBooking(consignment) });
+        if (!req.user.agencyId) {
+            return res.status(200).json({ success: true, data: withCustomerDelivery(consignment) });
+        }
+        const { assignments, ...rest } = consignment;
+        return res.status(200).json({
+            success: true,
+            data: {
+                ...withActiveBooking(rest),
+                ...(assignments ? { activeAssignment: assignments[0] ?? null } : {})
+            }
+        });
     } catch (error) {
         return next(error);
     }
@@ -319,6 +414,11 @@ export const updateConsignmentStatus = async (req, res, next) => {
                 }
             });
             if (status === "CANCELLED") {
+                // A cancelled parcel no longer belongs on any worker's list.
+                await tx.deliveryAssignment.updateMany({
+                    where: { consignmentId: current.id, isActive: true },
+                    data: { isActive: false, unassignedAt: new Date() }
+                });
                 const activeBookings = await tx.booking.findMany({
                     where: { consignmentId: current.id, status: "CONFIRMED" },
                 });

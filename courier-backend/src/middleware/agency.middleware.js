@@ -1,4 +1,5 @@
 import prisma from "../config/database.js";
+import { AGENCY_INACTIVE_MESSAGE } from "../services/accountAccess.js";
 
 export const authorizeAgencyRoles = (...allowedRoles) => {
     return async (req, res, next) => {
@@ -19,7 +20,8 @@ export const authorizeAgencyRoles = (...allowedRoles) => {
                 },
                 select: {
                     role: true,
-                    isActive: true
+                    isActive: true,
+                    agency: { select: { isActive: true } }
                 }
             });
 
@@ -27,6 +29,13 @@ export const authorizeAgencyRoles = (...allowedRoles) => {
                 return res.status(403).json({
                     success: false,
                     message: "Active agency membership required"
+                });
+            }
+
+            if (!membership.agency.isActive) {
+                return res.status(403).json({
+                    success: false,
+                    message: AGENCY_INACTIVE_MESSAGE
                 });
             }
 
