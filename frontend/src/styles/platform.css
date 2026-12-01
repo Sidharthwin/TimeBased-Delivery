@@ -1,0 +1,317 @@
+/* Platform admin console: agency cards and detail, admin forms, audit trail.
+   Layout comes from console.css. */
+
+/* ---- Agency cards ---- */
+.agency-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 14px;
+  list-style: none;
+}
+
+.agency-card {
+  display: grid;
+  gap: 14px;
+  height: 100%;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  color: var(--ink);
+  background: var(--white);
+  box-shadow: var(--shadow-sm);
+  text-decoration: none;
+}
+
+.agency-card:hover,
+.agency-card:focus-visible {
+  border-color: var(--forest-3);
+  box-shadow: var(--shadow);
+}
+
+.agency-card.inactive {
+  background: var(--surface-sunken);
+}
+
+.agency-card-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+
+.agency-card-head strong {
+  display: block;
+  overflow: hidden;
+  font-size: var(--text-lg);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agency-card-head small,
+.agency-card-admin {
+  color: var(--ink-3);
+  font-size: var(--text-xs);
+}
+
+.agency-card-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--surface-sunken);
+}
+
+.agency-card-stats dt {
+  color: var(--ink-3);
+  font-size: var(--text-xs);
+  font-weight: 700;
+}
+
+.agency-card-stats dd {
+  margin: 0;
+  color: var(--forest);
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 800;
+}
+
+.agency-card-stats dd.warn {
+  color: var(--danger);
+}
+
+.agency-logo {
+  flex-shrink: 0;
+  border-radius: 12px;
+  object-fit: cover;
+  background: var(--white);
+}
+
+.agency-logo.initials {
+  display: grid;
+  place-items: center;
+  color: var(--cream);
+  background: var(--forest);
+  font-family: var(--font-display);
+  font-weight: 800;
+}
+
+/* ---- Agency detail ---- */
+.agency-detail-head {
+  flex-wrap: wrap;
+}
+
+.agency-title {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.agency-title h1 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.console-main .stat-grid + .agency-detail-grid {
+  margin-top: 0;
+  margin-bottom: 18px;
+}
+
+.staff-list,
+.status-counts {
+  display: grid;
+  gap: 10px;
+  list-style: none;
+}
+
+.staff-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.staff-list li > span:first-child {
+  flex: 1;
+  min-width: 160px;
+  font-weight: 600;
+}
+
+.staff-list small {
+  display: block;
+  color: var(--ink-3);
+  font-size: var(--text-xs);
+  font-weight: 400;
+}
+
+.pin-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+  list-style: none;
+}
+
+.pin-chips li {
+  padding: 6px 12px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-sunken);
+  font-size: var(--text-sm);
+}
+
+.pin-chips strong {
+  color: var(--forest);
+  font-variant-numeric: tabular-nums;
+}
+
+.status-counts {
+  margin-bottom: 14px;
+}
+
+.status-counts li {
+  display: flex;
+  justify-content: space-between;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.status-counts strong {
+  color: var(--forest);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Forms ---- */
+.admin-form {
+  display: grid;
+  gap: 18px;
+}
+
+.console-main .admin-form > .panel {
+  margin: 0;
+}
+
+.form-heading {
+  margin-bottom: 4px;
+  font-size: var(--text-lg);
+}
+
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  margin-top: 16px;
+  font-size: var(--text-md);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.check-row input {
+  width: 22px;
+  height: 22px;
+  accent-color: var(--forest);
+}
+
+.area-rows {
+  display: grid;
+  gap: 10px;
+  margin: 14px 0;
+}
+
+.area-row {
+  display: grid;
+  grid-template-columns: 110px 1fr 1fr 1fr auto;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.area-row input {
+  min-width: 0;
+  min-height: 46px;
+  padding: 0 12px;
+  border: 1.5px solid var(--line-strong);
+  border-radius: var(--radius);
+  color: var(--ink);
+  background: var(--white);
+  font: inherit;
+}
+
+.area-row input:focus {
+  border-color: var(--amber);
+  outline: 0;
+  box-shadow: var(--focus-ring);
+}
+
+.pin-add {
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+/* The add-PIN row sits in a half-width card: two fields per line. */
+.pin-add .area-row {
+  grid-template-columns: 1fr 1fr;
+}
+
+.pin-add .area-row button {
+  grid-column: 1 / -1;
+}
+
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+/* ---- Audit ---- */
+.audit-list {
+  display: grid;
+  list-style: none;
+}
+
+.audit-list li {
+  display: grid;
+  gap: 2px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.audit-list li:last-child {
+  border-bottom: 0;
+}
+
+.audit-action {
+  color: var(--amber-ink);
+  font-size: var(--text-xs);
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.audit-list p {
+  font-weight: 600;
+}
+
+.audit-list small {
+  color: var(--ink-3);
+  font-size: var(--text-xs);
+}
+
+.muted-link {
+  color: var(--ink-3);
+}
+
+@media (max-width: 640px) {
+  .area-row {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .agency-title {
+    align-items: flex-start;
+  }
+}
