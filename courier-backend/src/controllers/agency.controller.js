@@ -281,7 +281,7 @@ export const updateEmployeeStatus = async (req, res, next) => {
         const employeeRoles = [
             AgencyRole.DISPATCHER,
             AgencyRole.DELIVERY_WORKER
-        ];
+        ]; 
 
         const membership = await prisma.agencyUser.findFirst({
             where: {

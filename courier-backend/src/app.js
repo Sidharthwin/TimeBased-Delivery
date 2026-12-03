@@ -14,7 +14,13 @@ import errorHandler from "./middleware/errorHandler.js";
 
 const app = express();
 
+// Render (and most hosts) sit behind one reverse proxy. Trusting that single
+// hop makes req.ip the real client IP from X-Forwarded-For, so per-IP rate
+// limits work instead of every user sharing the proxy's address.
+app.set("trust proxy", 1);
+
 app.use(express.json({ limit: "1mb" }));
+// Limits request payload size to 1 MB to prevent excessively large requests.
 
 // Browsers send Origin as "scheme://host[:port]" with no trailing slash, so
 // configured values are normalised the same way. FRONTEND_URL may hold several
